@@ -1,0 +1,94 @@
+{
+	"name": "@packages/clickhouse-client",
+	"version": "1.0.0",
+	"description": "ClickHouse database client module for NestJS with migration support for OLAP analytics",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/makebelieve21213-packages/clickhouse-client.git"
+	},
+	"homepage": "https://github.com/makebelieve21213-packages/clickhouse-client#readme",
+	"bugs": {
+		"url": "https://github.com/makebelieve21213-packages/clickhouse-client/issues"
+	},
+	"keywords": [
+		"clickhouse",
+		"database",
+		"nestjs",
+		"olap",
+		"analytics",
+		"migrations",
+		"typescript"
+	],
+	"author": "Skryabin Aleksey",
+	"license": "MIT",
+	"packageManager": "pnpm@10.18.0",
+	"engines": {
+		"node": ">=22.11.0",
+		"pnpm": ">=10.18.0"
+	},
+	"scripts": {
+		"migrate:dev": "clickhouse-migrations migrate --host=http://localhost:8123 --migrations-home=src/migrations --db=NA_KOLENKE_CHAIN --user=default --password=",
+		"build": "pnpm run clean && tsc --build && tsc-alias && tsc-esm-fix && copyfiles -u 1 src/migrations/**/* dist/src/",
+		"clean": "rimraf dist tsconfig.tsbuildinfo",
+		"test": "jest",
+		"test:coverage": "jest --coverage",
+		"lint": "tsc --noEmit && eslint \"src/**/*.ts\"",
+		"lint:fix": "tsc --noEmit && eslint \"src/**/*.ts\" --fix",
+		"format": "prettier --check \"src/**/*.ts\"",
+		"format:fix": "prettier --write \"src/**/*.ts\"",
+		"prepare": "husky"
+	},
+	"dependencies": {
+		"@clickhouse/client": "^1.12.0",
+		"@nestjs/common": "^11.0.1",
+		"@nestjs/config": "^4.0.2",
+		"@makebelieve21213-packages/logger": "1.0.7",
+		"clickhouse-migrations": "^1.0.4",
+		"dotenv": "^17.2.0",
+		"reflect-metadata": "^0.2.2"
+	},
+	"devDependencies": {
+		"@nestjs/testing": "^11.0.1",
+		"@types/jest": "^29.5.14",
+		"@types/node": "^22.10.2",
+		"@typescript-eslint/eslint-plugin": "^8.0.0",
+		"@typescript-eslint/parser": "^8.0.0",
+		"copyfiles": "^2.4.1",
+		"eslint": "^9.0.0",
+		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-import": "^2.31.0",
+		"eslint-plugin-prettier": "^5.5.4",
+		"husky": "^9.1.7",
+		"jest": "^29.7.0",
+		"jiti": "^2.4.0",
+		"prettier": "^3.3.0",
+		"rimraf": "^6.0.1",
+		"rxjs": "^7.8.1",
+		"ts-jest": "^29.2.5",
+		"ts-node": "^10.9.2",
+		"tsc-alias": "^1.8.10",
+		"tsc-esm-fix": "^3.1.2",
+		"tsconfig-paths": "^4.2.0",
+		"typescript": "^5.7.2"
+	},
+	"peerDependencies": {
+		"@nestjs/common": "^11.0.0",
+		"@nestjs/config": "^4.0.0",
+		"@clickhouse/client": "^1.12.0",
+		"reflect-metadata": "^0.1.13 || ^0.2.0",
+		"rxjs": "^7.0.0"
+	},
+	"files": [
+		"dist"
+	]
+}

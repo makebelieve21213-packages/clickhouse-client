@@ -1,0 +1,196 @@
+# @packages/clickhouse-client - Документация для ИИ
+
+## Краткое описание
+
+ClickHouse database client для NestJS с поддержкой TypeScript и полной типобезопасностью. Предоставляет готовый NestJS глобальный модуль для простой интеграции и работы с ClickHouse базой данных для высокопроизводительных OLAP операций.
+
+## Архитектура
+
+Пакет предоставляет NestJS глобальный модуль `ClickhouseClientModule` для работы с ClickHouse базой данных через официальный клиент @clickhouse/client.
+
+## Структура пакета
+
+```
+src/
+├── main/                                 # NestJS модуль
+│   ├── clickhouse.module.ts              # ClickhouseClientModule - глобальный модуль
+│   └── clickhouse.service.ts             # ClickhouseClientService - основной сервис
+│
+├── types/                                # TypeScript типы и интерфейсы
+│   └── clickhouse.config.ts              # ClickhouseConfig - конфигурация модуля
+│
+├── migrations/                           # SQL миграции для ClickHouse
+│   ├── 1_create_main_database.sql        # Создание основной базы данных
+│   └── 2_create_analytics_table.sql      # Создание таблиц для аналитики
+│
+├── utils/                                # Утилиты
+│   └── injections.ts                     # Ключи для DI
+│
+└── index.ts                              # Точка входа - экспорты всех публичных API
+```
+
+## Основные компоненты
+
+### ClickhouseClientModule
+
+NestJS глобальный модуль для регистрации ClickhouseClientService. Поддерживает асинхронную регистрацию:
+- `forRootAsync(options)` - асинхронная конфигурация через useFactory
+- Экспортирует `ClickhouseClientService` глобально
+
+### ClickhouseClientService
+
+Сервис для работы с ClickHouse базой данных:
+- Конструктор принимает `ClickhouseConfig` через DI
+- `exec(sql, params?)` - выполнение SQL команд (CREATE, INSERT, UPDATE, DELETE, ALTER) с поддержкой множественных команд
+- `query<T>(sql, params?)` - выполнение SELECT запросов с типизированным результатом (всегда JSON формат)
+- `insert<T>(tableName, rows)` - массовая вставка объектов в JSONEachRow формате с автоматической фильтрацией null/undefined
+- `get client()` - прямой доступ к клиенту ClickHouse (singleton)
+- Lifecycle hooks: `onModuleInit()`, `onModuleDestroy()` для graceful shutdown
+
+### ClickhouseConfig
+
+Конфигурация для настройки клиента:
+- `url` - URL сервера ClickHouse (обязательно, из переменной окружения CH_URL)
+- `username` - имя пользователя (обязательно, из переменной окружения CH_USERNAME)
+- `password` - пароль (обязательно, из переменной окружения CH_PASSWORD)
+- `database` - имя базы данных (обязательно, из переменной окружения CH_DATABASE)
+
+### Типы данных
+
+Пакет экспортирует следующие типы:
+- `ClickhouseConfig` - конфигурация модуля
+
+## Использование
+
+### Создание конфигурации в сервисе
+
+Создайте файл конфигурации в вашем сервисе (например, `services/chat-service/src/configs/clickhouse.config.ts`):
+
+```typescript
+// clickhouse.config.ts
+import { registerAs } from "@nestjs/config";
+import type { ClickhouseConfig } from "@packages/clickhouse-client";
+import { CONFIG_SYMBOLS } from "@packages/types";
+
+const clickhouseConfig = registerAs<ClickhouseConfig>(
+  CONFIG_SYMBOLS.CLICKHOUSE,
+  (): ClickhouseConfig => {
+    return {
+      url: process.env.CH_URL!,
+      username: process.env.CH_USERNAME!,
+      password: process.env.CH_PASSWORD!,
+      database: process.env.CH_DATABASE!,
+    };
+  },
+);
+
+export default clickhouseConfig;
+```
+
+### Регистрация модуля
+
+```typescript
+// app.module.ts
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ClickhouseClientModule, type ClickhouseConfig } from '@packages/clickhouse-client';
+import { CONFIG_SYMBOLS } from '@packages/types';
+import clickhouseConfig from 'src/configs/clickhouse.config';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [clickhouseConfig],
+    }),
+    ClickhouseClientModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (...args: unknown[]) => {
+        const configService = args[0] as ConfigService;
+        return configService.get<ClickhouseConfig>(CONFIG_SYMBOLS.CLICKHOUSE)!;
+      },
+      inject: [ConfigService],
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+### Использование сервиса
+
+```typescript
+// analytics.service.ts
+import { Injectable } from '@nestjs/common';
+import { ClickhouseClientService } from '@packages/clickhouse-client';
+
+interface Transfer {
+  contract_address: string;
+  block_number: number;
+  tx_hash: string;
+  from: string;
+  to: string;
+  value: number;
+}
+
+@Injectable()
+export class AnalyticsService {
+  constructor(private readonly clickhouse: ClickhouseClientService) {}
+
+  async getTransfers(blockNumber: number): Promise<Transfer[]> {
+    return await this.clickhouse.query<Transfer>(
+      'SELECT * FROM transfers WHERE block_number > {blockNumber:UInt64}',
+      { blockNumber }
+    );
+  }
+
+  async insertTransfers(transfers: Transfer[]): Promise<void> {
+    await this.clickhouse.insert('transfers_buffer', transfers);
+  }
+}
+```
+
+## Переменные окружения
+
+- `CH_URL` - URL сервера ClickHouse (обязательно, например: http://localhost:8123)
+- `CH_USERNAME` - имя пользователя для подключения (обязательно)
+- `CH_PASSWORD` - пароль для подключения (обязательно)
+- `CH_DATABASE` - имя базы данных (обязательно)
+
+## Экспорты (index.ts)
+
+Пакет экспортирует:
+
+Модули:
+- `ClickhouseClientModule` (default export)
+
+Сервисы:
+- `ClickhouseClientService` (default export)
+
+Типы:
+- `ClickhouseConfig`
+
+## Важные замечания
+
+1. **Конфигурация**: Конфигурация должна создаваться в сервисе, который использует пакет, а не в самом пакете
+2. **Singleton паттерн**: Клиент ClickHouse реализован как singleton для эффективного использования ресурсов
+3. **Graceful shutdown**: Сервис автоматически обрабатывает сигналы завершения процесса и корректно закрывает соединение
+4. **Миграции**: Миграции выполняются через команду `pnpm run migrate:dev` с использованием `clickhouse-migrations`
+5. **Обработка ошибок**: Все ошибки логируются через `LoggerService` из `@packages/logger`
+6. **Типобезопасность**: Все методы поддерживают TypeScript generics для типобезопасной работы с данными
+7. **Параметризованные запросы**: Поддержка параметризованных запросов для безопасности (формат {param:Type})
+8. **Автоматическое разбиение**: Метод `exec()` автоматически разбивает SQL по точкам с запятой, так как ClickHouse поддерживает только одну операцию за раз
+9. **Фильтрация данных**: Метод `insert()` автоматически фильтрует null и undefined значения
+
+## Тестирование
+
+Пакет имеет полное покрытие тестами. Все компоненты протестированы через Jest.
+
+## Зависимости
+
+- `@nestjs/common` - NestJS core
+- `@nestjs/config` - NestJS config (опционально, для async конфигурации)
+- `@clickhouse/client` - официальный клиент ClickHouse
+- `@packages/logger` - логирование
+- `@packages/types` - типы для конфигурации
+- `clickhouse-migrations` - утилита для миграций
+- `reflect-metadata` - TypeScript decorators
