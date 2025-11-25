@@ -1,7 +1,7 @@
 import { createDefaultEsmPreset, type JestConfigWithTsJest } from 'ts-jest';
 
 /**
- * Конфигурация Jest для @packages/clickhouse-client
+ * Конфигурация Jest для @makebelieve21213-packages/clickhouse-client
  * Настроена для работы с ESM модулями
  */
 const presetConfig = createDefaultEsmPreset({

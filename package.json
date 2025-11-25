@@ -1,5 +1,5 @@
 {
-	"name": "@packages/clickhouse-client",
+	"name": "@makebelieve21213-packages/clickhouse-client",
 	"version": "1.0.1",
 	"description": "ClickHouse database client module for NestJS with migration support for OLAP analytics",
 	"type": "module",

@@ -1,4 +1,4 @@
-# @packages/clickhouse-client
+# @makebelieve21213-packages/clickhouse-client
 
 ClickHouse database client для NestJS с поддержкой TypeScript и полной типобезопасностью.
 
@@ -37,7 +37,7 @@ ClickHouse database client для NestJS с поддержкой TypeScript и �
 ## 📦 Установка
 
 ```bash
-npm install @packages/clickhouse-client
+npm install @makebelieve21213-packages/clickhouse-client
 ```
 
 ### Зависимости
@@ -90,7 +90,7 @@ CH_DATABASE=NA_KOLENKE_CHAIN
 
 ```typescript
 import { registerAs } from "@nestjs/config";
-import type { ClickhouseConfig } from "@packages/clickhouse-client";
+import type { ClickhouseConfig } from "@makebelieve21213-packages/clickhouse-client";
 import { CONFIG_SYMBOLS } from "@packages/types";
 
 const clickhouseConfig = registerAs<ClickhouseConfig>(
@@ -112,7 +112,7 @@ export default clickhouseConfig;
 // app.module.ts
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ClickhouseClientModule, type ClickhouseConfig } from '@packages/clickhouse-client';
+import { ClickhouseClientModule, type ClickhouseConfig } from '@makebelieve21213-packages/clickhouse-client';
 import { CONFIG_SYMBOLS } from '@packages/types';
 import clickhouseConfig from 'src/configs/clickhouse.config';
 
@@ -140,7 +140,7 @@ export class AppModule {}
 ```typescript
 // analytics.service.ts
 import { Injectable } from '@nestjs/common';
-import { ClickhouseClientService } from '@packages/clickhouse-client';
+import { ClickhouseClientService } from '@makebelieve21213-packages/clickhouse-client';
 import type { Transfer } from './types';
 
 @Injectable()
