@@ -5,6 +5,11 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и этот проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [1.0.1] - 2025-11-25
+
+### Изменено
+- Переименован пакет с `@packages/clickhouse-client` на `@makebelieve21213-packages/clickhouse-client`
+
 ## [1.0.0] - 2025-11-25
 
 ### Добавлено
