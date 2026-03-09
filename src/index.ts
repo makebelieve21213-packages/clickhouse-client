@@ -7,9 +7,19 @@ export { default as ClickhouseTimeoutError } from "src/errors/clickhouse-timeout
 export { default as ClickhouseConfigError } from "src/errors/clickhouse-config.error";
 export type { ClickhouseConfig } from "src/types/clickhouse.config";
 export { default as ClickhouseMetricsInterceptor } from "src/interceptors/clickhouse-metrics.interceptor";
-export type { QueryMetrics } from "src/types/query-metrics";
+export type { QueryMetrics, QueryMetricsStats } from "src/types/query-metrics";
+export type { QuotaUsage } from "src/types/quota-usage";
+export type { TableSchemaColumn } from "src/types/table-schema";
+export type {
+	DictionaryConfig,
+	DictionaryConfigSource,
+	DictionaryConfigLayout,
+	DictionaryConfigLifetime,
+	DictionaryConfigStructure,
+	DictionaryConfigAttribute,
+} from "src/types/dictionary-config";
 export { default as withRetry } from "src/utils/retry";
 export type { RetryOptions } from "src/types/retry-options";
 export { DEFAULT_RETRY_OPTIONS } from "src/utils/retry-defaults";
-export { applyMigrations, getMigrationStatus, getMigrationFiles } from "src/utils/migrations";
+export { getMigrationStatusFromMigrationsTable, getMigrationFiles } from "src/utils/migrations";
 export type { MigrationStatus } from "src/types/migration-status";

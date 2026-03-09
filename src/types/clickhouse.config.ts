@@ -19,4 +19,5 @@ export interface ClickhouseConfig {
 		delay?: number;
 	};
 	settings?: Record<string, unknown>;
+	migrationsPath?: string;
 }

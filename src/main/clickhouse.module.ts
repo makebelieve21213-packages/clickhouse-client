@@ -2,6 +2,12 @@ import { LoggerModule } from "@makebelieve21213-packages/logger";
 import { DynamicModule, Global, Module, Type } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import ClickhouseClientService from "src/main/clickhouse.service";
+import ClickhouseBackupService from "src/main/services/clickhouse-backup.service";
+import ClickhouseConnectionService from "src/main/services/clickhouse-connection.service";
+import ClickhouseDdlService from "src/main/services/clickhouse-ddl.service";
+import ClickhouseInsertService from "src/main/services/clickhouse-insert.service";
+import ClickhouseQueryService from "src/main/services/clickhouse-query.service";
+import ClickhouseTableService from "src/main/services/clickhouse-table.service";
 import { CLICKHOUSE_CONFIG_TOKEN } from "src/utils/injections";
 import validateConfig from "src/utils/validate-config";
 
@@ -31,6 +37,12 @@ export default class ClickhouseClientModule {
 					},
 					inject: options.inject || [],
 				},
+				ClickhouseConnectionService,
+				ClickhouseQueryService,
+				ClickhouseInsertService,
+				ClickhouseTableService,
+				ClickhouseDdlService,
+				ClickhouseBackupService,
 				ClickhouseClientService,
 			],
 			exports: [ClickhouseClientService],

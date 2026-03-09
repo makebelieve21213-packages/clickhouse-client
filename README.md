@@ -334,39 +334,84 @@ await clickhouse.insert('transfers_buffer', transfersData);
 
 ## 📝 Миграции
 
-Пакет включает систему миграций для управления схемой базы данных через `clickhouse-migrations`.
+Пакет включает встроенную систему миграций для управления схемой базы данных.
+
+### Способы запуска миграций
+
+Пользователь может выполнять миграции двумя способами:
+
+1. **Через NestJS/пакет** — вызов метода `migrate()` у `ClickhouseClientService` (рекомендуется).
+2. **Через CLI `clickhouse-migrations`** — отдельный npm-пакет, если нужен запуск вне приложения.
+
+### Как работает migrate()
+
+Метод `migrate()` вызывает пакет `clickhouse-migrations` с параметрами из конфигурации:
+- **url** (host:port) — адрес ClickHouse
+- **username** — пользователь
+- **password** — пароль (если есть)
+- **database** — имя базы данных
+- **request_timeout** — таймаут запроса (если задан)
+- **migrationsPath** или аргумент метода — путь к папке с SQL-миграциями
+
+### Запуск при старте приложения
+
+Рекомендуемый способ — вызвать `migrate()` явно при старте приложения:
+
+```typescript
+// main.ts
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "./app.module";
+import { ClickhouseClientService } from "@makebelieve21213-packages/clickhouse-client";
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const clickhouse = app.get(ClickhouseClientService);
+  
+  // Запуск миграций при старте
+  await clickhouse.migrate();
+  
+  await app.listen(3000);
+}
+bootstrap();
+```
+
+### Настройка пути к миграциям
+
+Укажите **абсолютный путь** к папке с миграциями в конфигурации при инициализации:
+
+```typescript
+// clickhouse.config.ts
+import { resolve } from "path";
+
+const clickhouseConfig = registerAs<ClickhouseConfig>(
+  CONFIG_SYMBOLS.CLICKHOUSE,
+  (): ClickhouseConfig => ({
+    url: process.env.CH_URL!,
+    username: process.env.CH_USERNAME!,
+    password: process.env.CH_PASSWORD!,
+    database: process.env.CH_DATABASE!,
+    // Абсолютный путь к папке с миграциями (path.resolve от cwd или __dirname)
+    migrationsPath: resolve(process.cwd(), "src/migrations"),
+  }),
+);
+```
+
+Можно также передавать путь явно при вызове: `migrate("/path/to/migrations")` или `migrateStatus("/path/to/migrations")`.
 
 ### Структура миграций
 
-Миграции находятся в папке `src/migrations/`:
-- `1_create_main_database.sql` - Создание основной базы данных `NA_KOLENKE_CHAIN`
-- `2_create_analytics_table.sql` - Создание таблиц `transfers` и `transfers_buffer`
-
-### Выполнение миграций
-
-```bash
-pnpm run migrate:dev
-```
+Миграции — SQL-файлы в указанной папке (например, `src/migrations/`):
+- `1_create_main_database.sql` — создание базы данных
+- `2_create_analytics_table.sql` — создание таблиц
 
 ### Создание новой миграции
 
-1. Создайте новый файл в `src/migrations/` с номером и описательным именем:
-   ```
-   3_add_user_table.sql
-   ```
+1. Создайте файл с номером и описательным именем: `3_add_user_table.sql`
+2. Добавьте SQL команды
+3. Запустите миграцию через `migrate()` при старте приложения или через CLI `clickhouse-migrations`:
 
-2. Добавьте SQL команды:
-   ```sql
-   CREATE TABLE IF NOT EXISTS NA_KOLENKE_CHAIN.users (
-       id UInt64,
-       wallet_address String,
-       created_at DateTime64(3, 'UTC')
-   ) ENGINE = MergeTree() ORDER BY id;
-   ```
-
-3. Выполните миграцию:
    ```bash
-   pnpm run migrate:dev
+   npx clickhouse-migrations migrate --host=http://localhost:8123 --migrations-home=./src/migrations --db=YOUR_DB --user=default --password=
    ```
 
 ## 🚨 Troubleshooting
@@ -377,7 +422,7 @@ pnpm run migrate:dev
 
 ### Table not found
 
-**Решение:** Выполнить миграции через `pnpm run migrate:dev`, проверить правильность имени базы данных.
+**Решение:** Выполнить миграции через `clickhouse.migrate()` при старте приложения или через CLI `clickhouse-migrations`. Проверить правильность имени базы данных.
 
 ### Query execution failed
 
@@ -401,10 +446,11 @@ pnpm test:watch          # Watch режим
 
 ```typescript
 interface ClickhouseConfig {
-  url: string;        // URL сервера ClickHouse
-  username: string;   // Имя пользователя
-  password: string;   // Пароль
-  database: string;   // Имя базы данных
+  url: string;           // URL сервера ClickHouse
+  username: string;      // Имя пользователя
+  password: string;     // Пароль
+  database: string;     // Имя базы данных
+  migrationsPath?: string;  // Абсолютный путь к папке с SQL-миграциями (опционально)
 }
 ```
 

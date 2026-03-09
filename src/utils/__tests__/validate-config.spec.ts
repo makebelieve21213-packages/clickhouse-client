@@ -290,6 +290,31 @@ describe("validateConfig", () => {
 			);
 			expect(() => validateConfig({ ...validConfig, settings: null })).toThrow(ClickhouseConfigError);
 		});
+
+		it("должен принимать migrationsPath как непустую строку", () => {
+			expect(() =>
+				validateConfig({ ...validConfig, migrationsPath: "/absolute/path/migrations" })
+			).not.toThrow();
+			expect(() => validateConfig({ ...validConfig, migrationsPath: "src/migrations" })).not.toThrow();
+		});
+
+		it("должен выбрасывать ошибку если migrationsPath пустая строка", () => {
+			expect(() => validateConfig({ ...validConfig, migrationsPath: "" })).toThrow(
+				ClickhouseConfigError
+			);
+			expect(() => validateConfig({ ...validConfig, migrationsPath: "   " })).toThrow(
+				ClickhouseConfigError
+			);
+		});
+
+		it("должен выбрасывать ошибку если migrationsPath не строка", () => {
+			expect(() => validateConfig({ ...validConfig, migrationsPath: 123 })).toThrow(
+				ClickhouseConfigError
+			);
+			expect(() => validateConfig({ ...validConfig, migrationsPath: null })).toThrow(
+				ClickhouseConfigError
+			);
+		});
 	});
 
 	describe("Type assertion", () => {

@@ -1,19 +1,14 @@
-import { readdirSync, readFileSync, existsSync } from "fs";
-import { join } from "path";
+import { readdirSync, existsSync } from "fs";
 
 import ClickhouseError from "src/errors/clickhouse.error";
-import { getMigrationFiles, getMigrationStatus, applyMigrations } from "src/utils/migrations";
+import { getMigrationFiles, getMigrationStatusFromMigrationsTable } from "src/utils/migrations";
 
 import type ClickhouseClientService from "src/main/clickhouse.service";
 
-// Мокаем fs модуль
 jest.mock("fs");
-jest.mock("path");
 
 const mockReaddirSync = readdirSync as unknown as jest.MockedFunction<(path: string) => string[]>;
-const mockReadFileSync = readFileSync as jest.MockedFunction<typeof readFileSync>;
-const mockExistsSync = existsSync as jest.MockedFunction<typeof existsSync>;
-const mockJoin = join as jest.MockedFunction<typeof join>;
+const mockExistsSync = existsSync as unknown as jest.MockedFunction<typeof existsSync>;
 
 describe("Migrations Utils", () => {
 	let mockService: jest.Mocked<ClickhouseClientService>;
@@ -25,8 +20,6 @@ describe("Migrations Utils", () => {
 			exec: jest.fn().mockResolvedValue(undefined),
 			query: jest.fn().mockResolvedValue([]),
 		} as unknown as jest.Mocked<ClickhouseClientService>;
-
-		mockJoin.mockImplementation((...paths) => paths.join("/"));
 	});
 
 	describe("getMigrationFiles", () => {
@@ -87,25 +80,27 @@ describe("Migrations Utils", () => {
 		});
 	});
 
-	describe("getMigrationStatus", () => {
-		it("должен создавать таблицу миграций если её нет", async () => {
+	describe("getMigrationStatusFromMigrationsTable", () => {
+		it("должен возвращать пустой applied если таблица _migrations не существует", async () => {
 			mockExistsSync.mockReturnValue(true);
 			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([]);
+			mockService.query.mockRejectedValue(new Error("Table doesn't exist"));
 
-			await getMigrationStatus(mockService, "/migrations");
+			const status = await getMigrationStatusFromMigrationsTable(mockService, "/migrations");
 
-			expect(mockService.exec).toHaveBeenCalledWith(
-				expect.stringContaining("CREATE TABLE IF NOT EXISTS _clickhouse_migrations")
-			);
+			expect(status).toEqual({
+				applied: [],
+				pending: ["1_create_table.sql"],
+				total: 1,
+			});
 		});
 
-		it("должен возвращать статус миграций", async () => {
+		it("должен возвращать статус миграций из таблицы _migrations", async () => {
 			mockExistsSync.mockReturnValue(true);
 			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql", "3_update_data.sql"]);
-			mockService.query.mockResolvedValue([{ name: "1_create_table.sql" }]);
+			mockService.query.mockResolvedValue([{ migration_name: "1_create_table.sql" }]);
 
-			const status = await getMigrationStatus(mockService, "/migrations");
+			const status = await getMigrationStatusFromMigrationsTable(mockService, "/migrations");
 
 			expect(status).toEqual({
 				applied: ["1_create_table.sql"],
@@ -119,7 +114,7 @@ describe("Migrations Utils", () => {
 			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql"]);
 			mockService.query.mockResolvedValue([]);
 
-			const status = await getMigrationStatus(mockService, "/migrations");
+			const status = await getMigrationStatusFromMigrationsTable(mockService, "/migrations");
 
 			expect(status).toEqual({
 				applied: [],
@@ -132,11 +127,11 @@ describe("Migrations Utils", () => {
 			mockExistsSync.mockReturnValue(true);
 			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql"]);
 			mockService.query.mockResolvedValue([
-				{ name: "1_create_table.sql" },
-				{ name: "2_add_index.sql" },
+				{ migration_name: "1_create_table.sql" },
+				{ migration_name: "2_add_index.sql" },
 			]);
 
-			const status = await getMigrationStatus(mockService, "/migrations");
+			const status = await getMigrationStatusFromMigrationsTable(mockService, "/migrations");
 
 			expect(status).toEqual({
 				applied: ["1_create_table.sql", "2_add_index.sql"],
@@ -149,132 +144,14 @@ describe("Migrations Utils", () => {
 			mockExistsSync.mockReturnValue(true);
 			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql", "3_update_data.sql"]);
 			mockService.query.mockResolvedValue([
-				{ name: "1_create_table.sql" },
-				{ name: "3_update_data.sql" },
+				{ migration_name: "1_create_table.sql" },
+				{ migration_name: "3_update_data.sql" },
 			]);
 
-			const status = await getMigrationStatus(mockService, "/migrations");
+			const status = await getMigrationStatusFromMigrationsTable(mockService, "/migrations");
 
 			expect(status.applied).toEqual(["1_create_table.sql", "3_update_data.sql"]);
 			expect(status.pending).toEqual(["2_add_index.sql"]);
-		});
-	});
-
-	describe("applyMigrations", () => {
-		it("должен применять все pending миграции", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync
-				.mockReturnValueOnce("CREATE TABLE test (id Int32)")
-				.mockReturnValueOnce("CREATE INDEX idx_test ON test (id)");
-
-			await applyMigrations(mockService, "/migrations");
-
-			// 1 вызов для создания таблицы миграций + 2 миграции + 2 INSERT записи = 5 вызовов
-			expect(mockService.exec).toHaveBeenCalledTimes(5);
-			expect(mockService.exec).toHaveBeenNthCalledWith(2, "CREATE TABLE test (id Int32)");
-			expect(mockService.exec).toHaveBeenNthCalledWith(
-				3,
-				expect.stringContaining("INSERT INTO _clickhouse_migrations")
-			);
-			expect(mockService.exec).toHaveBeenNthCalledWith(4, "CREATE INDEX idx_test ON test (id)");
-		});
-
-		it("должен не применять миграции если все уже применены", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([{ name: "1_create_table.sql" }]);
-
-			await applyMigrations(mockService, "/migrations");
-
-			expect(mockReadFileSync).not.toHaveBeenCalled();
-			expect(mockService.exec).toHaveBeenCalledTimes(1); // Только создание таблицы
-		});
-
-		it("должен экранировать одинарные кавычки в имени файла", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["test'file.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync.mockReturnValue("SELECT 1");
-
-			await applyMigrations(mockService, "/migrations");
-
-			expect(mockService.exec).toHaveBeenCalledWith(expect.stringContaining("test''file.sql"));
-		});
-
-		it("должен выбрасывать ошибку если миграция не удалась", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync.mockReturnValue("INVALID SQL");
-			// Первый вызов в getMigrationStatus - создание таблицы миграций (успешный)
-			// Второй вызов в applyMigrations - применение миграции (ошибка)
-			mockService.exec
-				.mockResolvedValueOnce(undefined) // создание таблицы в getMigrationStatus
-				.mockRejectedValueOnce(new Error("SQL syntax error")); // применение миграции в applyMigrations
-
-			const promise = applyMigrations(mockService, "/migrations");
-
-			await expect(promise).rejects.toThrow(ClickhouseError);
-			await expect(promise).rejects.toThrow("Failed to apply migration");
-		});
-
-		it("должен применять миграции в правильном порядке", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql", "2_add_index.sql", "3_update_data.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync
-				.mockReturnValueOnce("CREATE TABLE test")
-				.mockReturnValueOnce("CREATE INDEX idx")
-				.mockReturnValueOnce("UPDATE test SET col = 1");
-
-			await applyMigrations(mockService, "/migrations");
-
-			// Первый вызов - создание таблицы миграций
-			expect(mockService.exec).toHaveBeenNthCalledWith(2, "CREATE TABLE test");
-			expect(mockService.exec).toHaveBeenNthCalledWith(4, "CREATE INDEX idx");
-			expect(mockService.exec).toHaveBeenNthCalledWith(6, "UPDATE test SET col = 1");
-		});
-
-		it("должен записывать миграцию в таблицу после успешного применения", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync.mockReturnValue("CREATE TABLE test");
-
-			await applyMigrations(mockService, "/migrations");
-
-			expect(mockService.exec).toHaveBeenCalledWith(
-				expect.stringContaining("INSERT INTO _clickhouse_migrations")
-			);
-			expect(mockService.exec).toHaveBeenCalledWith(expect.stringContaining("1_create_table.sql"));
-		});
-
-		it("должен использовать правильный путь к файлу миграции", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync.mockReturnValue("CREATE TABLE test");
-			mockJoin.mockReturnValue("/migrations/1_create_table.sql");
-
-			await applyMigrations(mockService, "/migrations");
-
-			expect(mockJoin).toHaveBeenCalledWith("/migrations", "1_create_table.sql");
-			expect(mockReadFileSync).toHaveBeenCalledWith("/migrations/1_create_table.sql", "utf-8");
-		});
-
-		it("должен обрабатывать ошибку когда error не является Error", async () => {
-			mockExistsSync.mockReturnValue(true);
-			mockReaddirSync.mockReturnValue(["1_create_table.sql"]);
-			mockService.query.mockResolvedValue([]);
-			mockReadFileSync.mockReturnValue("CREATE TABLE test (id Int32)");
-			// Первый вызов для создания таблицы миграций успешен, второй для миграции выбрасывает ошибку
-			mockService.exec.mockResolvedValueOnce(undefined).mockRejectedValueOnce("String error");
-
-			await expect(applyMigrations(mockService, "/migrations")).rejects.toThrow(
-				"Failed to apply migration 1_create_table.sql: String error"
-			);
 		});
 	});
 });

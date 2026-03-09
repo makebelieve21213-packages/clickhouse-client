@@ -121,4 +121,14 @@ export default function validateConfig(config: unknown): asserts config is Click
 	if (cfg.settings !== undefined && (typeof cfg.settings !== "object" || cfg.settings === null)) {
 		throw new ClickhouseConfigError("Clickhouse config 'settings' must be an object", config);
 	}
+
+	if (
+		cfg.migrationsPath !== undefined &&
+		(typeof cfg.migrationsPath !== "string" || !cfg.migrationsPath.trim())
+	) {
+		throw new ClickhouseConfigError(
+			"Clickhouse config 'migrationsPath' must be a non-empty string (absolute path recommended)",
+			config
+		);
+	}
 }

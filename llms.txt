@@ -44,6 +44,8 @@ NestJS глобальный модуль для регистрации Clickhous
 - `exec(sql, params?)` - выполнение SQL команд (CREATE, INSERT, UPDATE, DELETE, ALTER) с поддержкой множественных команд
 - `query<T>(sql, params?)` - выполнение SELECT запросов с типизированным результатом (всегда JSON формат)
 - `insert<T>(tableName, rows)` - массовая вставка объектов в JSONEachRow формате с автоматической фильтрацией null/undefined
+- `migrate(migrationsPath?)` - применяет миграции через пакет clickhouse-migrations. Использует из конфига: url (host), username, password, database, request_timeout. Путь — из config.migrationsPath или аргумента
+- `migrateStatus(migrationsPath?)` - статус применённых и ожидающих миграций
 - `get client()` - прямой доступ к клиенту ClickHouse (singleton)
 - Lifecycle hooks: `onModuleInit()`, `onModuleDestroy()` для graceful shutdown
 
@@ -54,6 +56,7 @@ NestJS глобальный модуль для регистрации Clickhous
 - `username` - имя пользователя (обязательно, из переменной окружения CH_USERNAME)
 - `password` - пароль (обязательно, из переменной окружения CH_PASSWORD)
 - `database` - имя базы данных (обязательно, из переменной окружения CH_DATABASE)
+- `migrationsPath` - абсолютный путь к папке с SQL-миграциями (опционально, для migrate/migrateStatus)
 
 ### Типы данных
 
@@ -169,12 +172,18 @@ export class AnalyticsService {
 Типы:
 - `ClickhouseConfig`
 
+## Миграции
+
+Пользователь может выполнять миграции:
+- **Через NestJS**: вызвать `clickhouse.migrate()` при старте приложения (в main.ts или bootstrap). Путь задаётся в config.migrationsPath (абсолютный) или передаётся: `migrate("/path")`
+- **Через CLI clickhouse-migrations**: отдельный npm-пакет для запуска вне приложения
+
 ## Важные замечания
 
 1. **Конфигурация**: Конфигурация должна создаваться в сервисе, который использует пакет, а не в самом пакете
 2. **Singleton паттерн**: Клиент ClickHouse реализован как singleton для эффективного использования ресурсов
 3. **Graceful shutdown**: Сервис автоматически обрабатывает сигналы завершения процесса и корректно закрывает соединение
-4. **Миграции**: Миграции выполняются через команду `pnpm run migrate:dev` с использованием `clickhouse-migrations`
+4. **Миграции**: Пользователь может запускать миграции двумя способами: (a) через NestJS — вызвать `migrate()` у `ClickhouseClientService` при старте приложения (рекомендуется); (b) через CLI `clickhouse-migrations` (отдельный npm-пакет). Путь к миграциям задаётся в конфиге как `migrationsPath` (абсолютный путь) или передаётся явно: `migrate(path)` / `migrateStatus(path)`
 5. **Обработка ошибок**: Все ошибки логируются через `LoggerService` из `@packages/logger`
 6. **Типобезопасность**: Все методы поддерживают TypeScript generics для типобезопасной работы с данными
 7. **Параметризованные запросы**: Поддержка параметризованных запросов для безопасности (формат {param:Type})

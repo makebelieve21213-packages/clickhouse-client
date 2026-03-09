@@ -1,8 +1,16 @@
 import { ClickhouseClientModule, ClickhouseClientService } from "src/index";
-// Импортируем то, что тестируем напрямую из index.ts
-// Также импортируем напрямую для сравнения
 import ClickhouseClientModuleDirect from "src/main/clickhouse.module";
 import ClickhouseClientServiceDirect from "src/main/clickhouse.service";
+import ClickhouseBackupService from "src/main/services/clickhouse-backup.service";
+import ClickhouseConnectionService from "src/main/services/clickhouse-connection.service";
+import ClickhouseDdlService from "src/main/services/clickhouse-ddl.service";
+import ClickhouseInsertService from "src/main/services/clickhouse-insert.service";
+import ClickhouseQueryService from "src/main/services/clickhouse-query.service";
+import ClickhouseTableService from "src/main/services/clickhouse-table.service";
+
+import type { ClickHouseClient } from "@clickhouse/client";
+import type { LoggerService } from "@makebelieve21213-packages/logger";
+import type { ClickhouseConfig } from "src/types/clickhouse.config";
 
 // Мокаем @clickhouse/client чтобы не создавать реальное подключение
 jest.mock("@clickhouse/client", () => ({
@@ -16,8 +24,22 @@ jest.mock("@clickhouse/client", () => ({
 	})),
 }));
 
-import type { LoggerService } from "@makebelieve21213-packages/logger";
-import type { ClickhouseConfig } from "src/types/clickhouse.config";
+function createService(config: ClickhouseConfig, logger: LoggerService): ClickhouseClientService {
+	const connectionService = new ClickhouseConnectionService(config, logger);
+	const queryService = new ClickhouseQueryService(connectionService);
+	const insertService = new ClickhouseInsertService(connectionService);
+	const tableService = new ClickhouseTableService(connectionService, queryService);
+	const ddlService = new ClickhouseDdlService(connectionService);
+	const backupService = new ClickhouseBackupService(connectionService, queryService);
+	return new ClickhouseClientService(
+		connectionService,
+		queryService,
+		insertService,
+		tableService,
+		ddlService,
+		backupService
+	);
+}
 
 describe("ClickHouse Client Package Exports", () => {
 	describe("Экспорты модулей", () => {
@@ -55,10 +77,9 @@ describe("ClickHouse Client Package Exports", () => {
 			expect(indexExports).toHaveProperty("ClickhouseMetricsInterceptor");
 			expect(indexExports).toHaveProperty("withRetry");
 			expect(indexExports).toHaveProperty("DEFAULT_RETRY_OPTIONS");
-			expect(indexExports).toHaveProperty("applyMigrations");
-			expect(indexExports).toHaveProperty("getMigrationStatus");
+			expect(indexExports).toHaveProperty("getMigrationStatusFromMigrationsTable");
 			expect(indexExports).toHaveProperty("getMigrationFiles");
-			expect(Object.keys(indexExports).length).toBeGreaterThanOrEqual(13);
+			expect(Object.keys(indexExports).length).toBeGreaterThanOrEqual(12);
 		});
 	});
 
@@ -73,6 +94,8 @@ describe("ClickHouse Client Package Exports", () => {
 		};
 
 		beforeEach(() => {
+			ClickhouseConnectionService.client = undefined;
+
 			// Создаем мок LoggerService
 			mockLoggerService = {
 				setContext: jest.fn(),
@@ -82,7 +105,7 @@ describe("ClickHouse Client Package Exports", () => {
 				warn: jest.fn(),
 			} as unknown as jest.Mocked<LoggerService>;
 
-			service = new ClickhouseClientService(testConfig, mockLoggerService);
+			service = createService(testConfig, mockLoggerService);
 		});
 
 		it("должен создаваться без ошибок", () => {
@@ -91,13 +114,11 @@ describe("ClickHouse Client Package Exports", () => {
 		});
 
 		it("должен вызывать setContext в конструкторе", () => {
-			expect(mockLoggerService.setContext).toHaveBeenCalledWith("ClickhouseClientService");
+			expect(mockLoggerService.setContext).toHaveBeenCalledWith("ClickhouseConnectionService");
 		});
 
 		it("должен получать конфигурацию через DI", () => {
-			const savedConfig = (service as unknown as { clickhouseConfig: ClickhouseConfig })
-				.clickhouseConfig;
-			expect(savedConfig).toEqual(testConfig);
+			expect(service.clickhouseConfig).toEqual(testConfig);
 		});
 
 		it("должен иметь метод exec", () => {
@@ -140,12 +161,11 @@ describe("ClickHouse Client Package Exports", () => {
 				};
 
 				// Устанавливаем мок клиента через прямое присвоение к статическому свойству
-				(ClickhouseClientService as unknown as { client: unknown }).client = mockClient;
+				ClickhouseConnectionService.client = mockClient as unknown as ClickHouseClient;
 			});
 
 			afterEach(() => {
-				// Очищаем клиента после каждого теста
-				(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+				ClickhouseConnectionService.client = undefined;
 			});
 
 			it("exec должен разбивать SQL по точке с запятой", async () => {
@@ -291,8 +311,7 @@ describe("ClickHouse Client Package Exports", () => {
 			let createClientSpy: jest.Mock;
 
 			beforeEach(() => {
-				// Очищаем статический клиент перед каждым тестом
-				(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+				ClickhouseConnectionService.client = undefined;
 
 				// Получаем мок createClient и очищаем его счетчик
 				const mockedClickhouseModule = jest.requireMock("@clickhouse/client");

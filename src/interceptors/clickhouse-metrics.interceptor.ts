@@ -3,7 +3,7 @@ import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from "@nes
 import { tap } from "rxjs/operators";
 
 import type { Observable } from "rxjs";
-import type { QueryMetrics } from "src/types/query-metrics";
+import type { QueryMetrics, QueryMetricsStats } from "src/types/query-metrics";
 
 // Перехватчик для логирования
 @Injectable()
@@ -58,15 +58,7 @@ export default class ClickhouseMetricsInterceptor implements NestInterceptor {
 	}
 
 	// Получить статистику по метрикам
-	getStats(): {
-		total: number;
-		p50: number;
-		p95: number;
-		p99: number;
-		avg: number;
-		min: number;
-		max: number;
-	} {
+	getStats(): QueryMetricsStats {
 		if (!this.metrics.length) {
 			return {
 				total: 0,

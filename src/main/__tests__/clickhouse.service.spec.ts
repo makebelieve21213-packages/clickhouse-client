@@ -1,21 +1,28 @@
 import * as fs from "fs";
-import { join } from "path";
 
 import ClickhouseError from "src/errors/clickhouse.error";
 import ClickhouseClientService from "src/main/clickhouse.service";
+import ClickhouseBackupService from "src/main/services/clickhouse-backup.service";
+import ClickhouseConnectionService from "src/main/services/clickhouse-connection.service";
+import ClickhouseDdlService from "src/main/services/clickhouse-ddl.service";
+import ClickhouseInsertService from "src/main/services/clickhouse-insert.service";
+import ClickhouseQueryService from "src/main/services/clickhouse-query.service";
+import ClickhouseTableService from "src/main/services/clickhouse-table.service";
 
+import type { ClickHouseClient } from "@clickhouse/client";
 import type { LoggerService } from "@makebelieve21213-packages/logger";
 import type { ClickhouseConfig } from "src/types/clickhouse.config";
 
 jest.mock("fs");
 jest.mock("path");
 
-// Мокаем @clickhouse/client
+// Мокаем @clickhouse/client (ping нужен для clickhouse-migrations)
 const mockClient = {
 	exec: jest.fn(),
 	query: jest.fn(),
 	insert: jest.fn(),
 	close: jest.fn(),
+	ping: jest.fn(),
 };
 
 // Мокаем модуль перед использованием
@@ -25,8 +32,26 @@ jest.mock("@clickhouse/client", () => ({
 		query: jest.fn(),
 		insert: jest.fn(),
 		close: jest.fn(),
+		ping: jest.fn(),
 	})),
 }));
+
+function createService(config: ClickhouseConfig, logger: LoggerService): ClickhouseClientService {
+	const connectionService = new ClickhouseConnectionService(config, logger);
+	const queryService = new ClickhouseQueryService(connectionService);
+	const insertService = new ClickhouseInsertService(connectionService);
+	const tableService = new ClickhouseTableService(connectionService, queryService);
+	const ddlService = new ClickhouseDdlService(connectionService);
+	const backupService = new ClickhouseBackupService(connectionService, queryService);
+	return new ClickhouseClientService(
+		connectionService,
+		queryService,
+		insertService,
+		tableService,
+		ddlService,
+		backupService
+	);
+}
 
 describe("ClickhouseClientService", () => {
 	let service: ClickhouseClientService;
@@ -48,7 +73,7 @@ describe("ClickhouseClientService", () => {
 
 	beforeEach(() => {
 		// Очищаем статический клиент
-		(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+		ClickhouseConnectionService.client = undefined;
 
 		// Создаем моки
 		mockLoggerService = {
@@ -69,10 +94,10 @@ describe("ClickhouseClientService", () => {
 		jest.clearAllMocks();
 
 		// Настраиваем мок createClient для возврата нашего mockClient
-		mockedCreateClient.mockReturnValue(mockClient);
+		mockedCreateClient.mockReturnValue(mockClient as unknown as ClickHouseClient);
 
 		// Создаем сервис
-		service = new ClickhouseClientService(testConfig, mockLoggerService);
+		service = createService(testConfig, mockLoggerService);
 	});
 
 	afterEach(() => {
@@ -81,7 +106,7 @@ describe("ClickhouseClientService", () => {
 		mockProcessExit.mockRestore();
 
 		// Очищаем статический клиент
-		(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+		ClickhouseConnectionService.client = undefined;
 	});
 
 	describe("Конструктор", () => {
@@ -91,24 +116,20 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен получать конфигурацию через DI", () => {
-			const savedConfig = (service as unknown as { clickhouseConfig: ClickhouseConfig })
-				.clickhouseConfig;
-			expect(savedConfig).toEqual(testConfig);
+			expect(service.clickhouseConfig).toEqual(testConfig);
 		});
 
 		it("должен устанавливать контекст логгера", () => {
-			expect(mockLoggerService.setContext).toHaveBeenCalledWith("ClickhouseClientService");
+			expect(mockLoggerService.setContext).toHaveBeenCalledWith("ClickhouseConnectionService");
 		});
 
 		it("должен сохранять конфигурацию", () => {
-			// Проверяем через рефлексию, что конфигурация сохранена
-			const savedConfig = (service as unknown as { clickhouseConfig: unknown }).clickhouseConfig;
-			expect(savedConfig).toEqual(testConfig);
+			expect(service.clickhouseConfig).toEqual(testConfig);
 		});
 
-		it("должен сохранять loggerService в приватном поле", () => {
-			const savedLogger = (service as unknown as { loggerService: LoggerService }).loggerService;
-			expect(savedLogger).toBe(mockLoggerService);
+		it("должен использовать connectionService для работы с клиентом", () => {
+			service.onModuleInit();
+			expect(service.client).toBe(mockClient);
 		});
 	});
 
@@ -149,9 +170,9 @@ describe("ClickhouseClientService", () => {
 
 		it("должен использовать существующий клиент если он уже создан", () => {
 			// Устанавливаем существующий клиент
-			(ClickhouseClientService as unknown as { client: unknown }).client = mockClient;
+			ClickhouseConnectionService.client = mockClient as unknown as ClickHouseClient;
 
-			const anotherService = new ClickhouseClientService(testConfig, mockLoggerService);
+			const anotherService = createService(testConfig, mockLoggerService);
 			anotherService.onModuleInit();
 
 			expect(mockedCreateClient).not.toHaveBeenCalled();
@@ -169,7 +190,7 @@ describe("ClickhouseClientService", () => {
 				settings: { max_threads: 4 },
 			};
 
-			const serviceWithFullConfig = new ClickhouseClientService(fullConfig, mockLoggerService);
+			const serviceWithFullConfig = createService(fullConfig, mockLoggerService);
 			serviceWithFullConfig.onModuleInit();
 
 			expect(mockedCreateClient).toHaveBeenCalledWith(
@@ -191,10 +212,7 @@ describe("ClickhouseClientService", () => {
 				keep_alive: false,
 			};
 
-			const serviceWithKeepAliveFalse = new ClickhouseClientService(
-				configWithKeepAliveFalse,
-				mockLoggerService
-			);
+			const serviceWithKeepAliveFalse = createService(configWithKeepAliveFalse, mockLoggerService);
 			serviceWithKeepAliveFalse.onModuleInit();
 
 			expect(mockedCreateClient).toHaveBeenCalledWith(
@@ -239,7 +257,7 @@ describe("ClickhouseClientService", () => {
 
 		it("должен закрывать клиента и завершать процесс", async () => {
 			try {
-				await (service as unknown as { shutdown: () => Promise<void> }).shutdown();
+				await service.onModuleDestroy();
 			} catch (error) {
 				// Ожидаем ошибку от process.exit
 				expect((error as Error).message).toBe("process.exit called");
@@ -255,7 +273,7 @@ describe("ClickhouseClientService", () => {
 			mockClient.close.mockRejectedValue(closeError);
 
 			try {
-				await (service as unknown as { shutdown: () => Promise<void> }).shutdown();
+				await service.onModuleDestroy();
 			} catch (error) {
 				expect((error as Error).message).toBe("Close failed");
 			}
@@ -639,7 +657,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен возвращать false если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 			const result = await service.healthCheck();
 			expect(result).toBe(false);
 		});
@@ -810,7 +828,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			const iterator = service.queryStream("SELECT * FROM test");
 			await expect(iterator[Symbol.asyncIterator]().next()).rejects.toThrow(
@@ -876,7 +894,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.insertBatch("test_table", [{ id: 1 }])).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -955,7 +973,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.insertAsync("test_table", [{ id: 1 }])).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -978,7 +996,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.dropPartition("test_table", "2023-01-01")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1001,7 +1019,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.attachPartition("test_table", "2023-01-01")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1024,7 +1042,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.detachPartition("test_table", "2023-01-01")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1055,7 +1073,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.optimizeTable("test_table")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1098,7 +1116,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.getTables()).rejects.toThrow("Clickhouse client is not initialized");
 		});
@@ -1133,7 +1151,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.getTableSchema("test_table")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1143,8 +1161,8 @@ describe("ClickhouseClientService", () => {
 
 	describe("Статическое состояние клиента", () => {
 		it("должен поделиться клиентом между экземплярами сервиса", () => {
-			const service1 = new ClickhouseClientService(testConfig, mockLoggerService);
-			const service2 = new ClickhouseClientService(testConfig, mockLoggerService);
+			const service1 = createService(testConfig, mockLoggerService);
+			const service2 = createService(testConfig, mockLoggerService);
 
 			service1.onModuleInit();
 
@@ -1157,7 +1175,7 @@ describe("ClickhouseClientService", () => {
 			const originalClient = service.client;
 
 			// Создаем новый сервис
-			const newService = new ClickhouseClientService(testConfig, mockLoggerService);
+			const newService = createService(testConfig, mockLoggerService);
 
 			expect(newService.client).toBe(originalClient);
 			expect(mockedCreateClient).toHaveBeenCalledTimes(1);
@@ -1194,7 +1212,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.getPartitions("test_table")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1234,7 +1252,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.update("test_table", "id = 1", { name: "test" })).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1257,7 +1275,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.delete("test_table", "id = 1")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1281,7 +1299,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(
 				service.createMaterializedView("test_view", "SELECT * FROM test", "MergeTree")
@@ -1304,7 +1322,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.dropMaterializedView("test_view")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1337,7 +1355,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(
 				service.createDistributedTable("distributed_table", "cluster", "local_table")
@@ -1368,7 +1386,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(
 				service.createReplicatedTable("replicated_table", "/zookeeper/path", "id Int32", "MergeTree()")
@@ -1391,7 +1409,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.createTempTable("temp_table", "id Int32")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1476,7 +1494,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(
 				service.createDictionary("test_dict", {
@@ -1506,7 +1524,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.reloadDictionary("test_dict")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1529,7 +1547,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.createFunction("test_func", "x + 1")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1552,7 +1570,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.createMacro("test_macro", "value")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1587,7 +1605,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.getQuotaUsage()).rejects.toThrow("Clickhouse client is not initialized");
 		});
@@ -1608,7 +1626,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.backupTable("test_table", "backup_path")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1631,7 +1649,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.restoreTable("test_table", "backup_path")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1664,7 +1682,7 @@ describe("ClickhouseClientService", () => {
 		});
 
 		it("должен выбрасывать ошибку если клиент не инициализирован", async () => {
-			(ClickhouseClientService as unknown as { client: unknown }).client = undefined;
+			ClickhouseConnectionService.client = undefined;
 
 			await expect(service.validateQuery("SELECT 1")).rejects.toThrow(
 				"Clickhouse client is not initialized"
@@ -1680,17 +1698,42 @@ describe("ClickhouseClientService", () => {
 				.spyOn(fs, "readdirSync")
 				.mockReturnValue(["1_create_table.sql"] as unknown as ReturnType<typeof fs.readdirSync>);
 			jest.spyOn(fs, "readFileSync").mockReturnValue("CREATE TABLE test (id Int32)");
-			(join as jest.Mock).mockReturnValue("/migrations/1_create_table.sql");
-			mockClient.query.mockResolvedValue({
-				json: jest.fn().mockResolvedValue({ data: [] }),
-			});
+			mockClient.ping.mockResolvedValue(undefined);
 			mockClient.exec.mockResolvedValue(undefined);
+			mockClient.query.mockResolvedValue({
+				json: jest.fn().mockResolvedValue([]),
+			});
+			mockClient.insert.mockResolvedValue(undefined);
 		});
 
-		it("должен применять миграции", async () => {
+		it("должен вызывать clickhouse-migrations с host, user, password, db из конфига", async () => {
 			await service.migrate("/migrations");
 
+			expect(mockClient.ping).toHaveBeenCalled();
 			expect(mockClient.exec).toHaveBeenCalled();
+		});
+
+		it("должен применять миграции из migrationsPath конфига", async () => {
+			service = createService(
+				{ ...testConfig, migrationsPath: "/abs/path/migrations" },
+				mockLoggerService
+			);
+			service.onModuleInit();
+
+			await service.migrate();
+			expect(mockClient.exec).toHaveBeenCalled();
+		});
+
+		it("должен выбрасывать ошибку если путь не передан и не задан в конфиге", async () => {
+			await expect(service.migrate()).rejects.toThrow("Migrations path is required");
+		});
+
+		it("должен использовать явно переданный путь вместо config migrationsPath", async () => {
+			service = createService({ ...testConfig, migrationsPath: "/config/path" }, mockLoggerService);
+			service.onModuleInit();
+
+			await service.migrate("/override/path");
+			expect(fs.readdirSync).toHaveBeenCalledWith("/override/path");
 		});
 	});
 
@@ -1702,17 +1745,30 @@ describe("ClickhouseClientService", () => {
 				.spyOn(fs, "readdirSync")
 				.mockReturnValue(["1_create_table.sql"] as unknown as ReturnType<typeof fs.readdirSync>);
 			mockClient.query.mockResolvedValue({
-				json: jest.fn().mockResolvedValue({
-					data: [{ name: "1_create_table.sql" }],
-				}),
+				json: jest.fn().mockResolvedValue([{ migration_name: "1_create_table.sql" }]),
 			});
 		});
 
-		it("должен возвращать статус миграций", async () => {
+		it("должен возвращать статус миграций при явной передаче пути", async () => {
 			const status = await service.migrateStatus("/migrations");
 
 			expect(status.applied).toEqual(["1_create_table.sql"]);
 			expect(status.pending).toEqual([]);
+		});
+
+		it("должен возвращать статус миграций из migrationsPath конфига", async () => {
+			service = createService(
+				{ ...testConfig, migrationsPath: "/abs/path/migrations" },
+				mockLoggerService
+			);
+			service.onModuleInit();
+
+			const status = await service.migrateStatus();
+			expect(status.applied).toEqual(["1_create_table.sql"]);
+		});
+
+		it("должен выбрасывать ошибку если путь не передан и не задан в конфиге", async () => {
+			await expect(service.migrateStatus()).rejects.toThrow("Migrations path is required");
 		});
 	});
 });

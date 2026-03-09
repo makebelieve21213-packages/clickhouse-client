@@ -37,15 +37,14 @@
 		"pnpm": ">=10.18.0"
 	},
 	"scripts": {
-		"migrate:dev": "clickhouse-migrations migrate --host=http://localhost:8123 --migrations-home=src/migrations --db=NA_KOLENKE_CHAIN --user=default --password=",
-		"build": "pnpm run clean && tsc --build && tsc-alias && tsc-esm-fix && copyfiles -u 1 src/migrations/**/* dist/src/",
+		"build": "pnpm run clean && tsc --build && tsc-alias && tsc-esm-fix",
 		"clean": "rimraf dist tsconfig.tsbuildinfo",
 		"test": "jest",
 		"test:coverage": "jest --coverage",
 		"lint": "tsc --noEmit && eslint \"src/**/*.ts\"",
 		"lint:fix": "tsc --noEmit && eslint \"src/**/*.ts\" --fix",
-		"format": "prettier --check \"src/**/*.ts\"",
-		"format:fix": "prettier --write \"src/**/*.ts\"",
+		"format": "prettier --check .",
+		"format:fix": "prettier --write .",
 		"prepare": "husky"
 	},
 	"dependencies": {
